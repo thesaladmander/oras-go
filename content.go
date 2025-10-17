@@ -23,6 +23,7 @@ import (
 	"io"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/sirupsen/logrus"
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/internal/cas"
@@ -190,6 +191,7 @@ type ResolveOptions struct {
 // Resolve resolves a descriptor with provided reference from the target.
 func Resolve(ctx context.Context, target ReadOnlyTarget, reference string, opts ResolveOptions) (ocispec.Descriptor, error) {
 	if opts.TargetPlatform == nil {
+		logrus.Warn("oras: Resolve without TargetPlatform")
 		return target.Resolve(ctx, reference)
 	}
 	return resolve(ctx, target, nil, reference, opts)
@@ -203,6 +205,7 @@ func resolve(ctx context.Context, target ReadOnlyTarget, proxy *cas.Proxy, refer
 	}
 
 	if refFetcher, ok := target.(registry.ReferenceFetcher); ok {
+		logrus.Infof("oras.resolve - target is ReferenceFetcher(%s)", reference)
 		// optimize performance for ReferenceFetcher targets
 		desc, rc, err := refFetcher.FetchReference(ctx, reference)
 		if err != nil {
@@ -222,11 +225,15 @@ func resolve(ctx context.Context, target ReadOnlyTarget, proxy *cas.Proxy, refer
 					errdef.ErrSizeExceedsLimit)
 			}
 			if proxy == nil {
+				logrus.Infof("oras.resolve - create new proxy for %s", reference)
 				proxy = cas.NewProxyWithLimit(target, cas.NewMemory(), opts.MaxMetadataBytes)
 			}
 			if err := proxy.Cache.Push(ctx, desc, rc); err != nil {
+				logrus.Infof("oras.resolve - failed to cache %s: %v", desc.Digest, err)
 				return ocispec.Descriptor{}, err
 			}
+
+			logrus.Infof("oras.resolve - cached descriptor: %s", desc.Digest)
 			// stop caching as SelectManifest may fetch a config blob
 			proxy.StopCaching = true
 			return platform.SelectManifest(ctx, proxy, desc, opts.TargetPlatform)
@@ -235,10 +242,13 @@ func resolve(ctx context.Context, target ReadOnlyTarget, proxy *cas.Proxy, refer
 		}
 	}
 
+	logrus.Infof("oras.resolve - target is not ReferenceFetcher(%s) - call resolve on target", reference)
 	desc, err := target.Resolve(ctx, reference)
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
+
+	logrus.Infof("oras.resolve - resolved descriptor: %s", desc.Digest)
 	return platform.SelectManifest(ctx, target, desc, opts.TargetPlatform)
 }
 

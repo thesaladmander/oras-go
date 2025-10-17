@@ -22,6 +22,7 @@ import (
 	"io"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/sirupsen/logrus"
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/internal/docker"
@@ -86,6 +87,8 @@ func isSubset(a, b []string) bool {
 func SelectManifest(ctx context.Context, src content.ReadOnlyStorage, root ocispec.Descriptor, p *ocispec.Platform) (ocispec.Descriptor, error) {
 	switch root.MediaType {
 	case docker.MediaTypeManifestList, ocispec.MediaTypeImageIndex:
+
+		logrus.Infof("platform.SelectManifest - manifest list or index: %s", root.Digest)
 		manifests, err := manifestutil.Manifests(ctx, src, root)
 		if err != nil {
 			return ocispec.Descriptor{}, err
@@ -94,6 +97,7 @@ func SelectManifest(ctx context.Context, src content.ReadOnlyStorage, root ocisp
 		// platform filter
 		for _, m := range manifests {
 			if Match(m.Platform, p) {
+				logrus.Infof("platform.SelectManifest - found matching manifest: %s", m.Digest)
 				return m, nil
 			}
 		}
